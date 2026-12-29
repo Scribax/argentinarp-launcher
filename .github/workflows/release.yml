@@ -1,0 +1,139 @@
+name: Release and Sign
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.5.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      artifact_id: ${{ steps.upload_unsigned.outputs.artifact-id }}
+      release_tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ inputs.tag }}" -ne "") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Setup MSVC developer environment (rc.exe)
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+      - name: Build release executable
+        env:
+          ARP_AC_SHARED_SALT: ${{ secrets.ARP_AC_SHARED_SALT }}
+        run: cargo build --release --locked
+
+      - name: Stage unsigned binary and WebView2Loader.dll
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force staging\unsigned, staging\deps | Out-Null
+          Copy-Item target\release\ArgentinaRP-Launcher.exe staging\unsigned\ArgentinaRP-Launcher.exe
+          $wv2 = Get-ChildItem target\release\build -Recurse -Filter "WebView2Loader.dll" |
+            Where-Object { $_.FullName -match "x64" } | Select-Object -First 1
+          if (-not $wv2) { throw "WebView2Loader.dll (x64) not found in target/release/build" }
+          Copy-Item $wv2.FullName staging\deps\WebView2Loader.dll
+
+      - name: Upload unsigned executable artifact
+        id: upload_unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-launcher
+          path: staging/unsigned/ArgentinaRP-Launcher.exe
+          if-no-files-found: error
+
+      - name: Upload WebView2Loader dependency
+        uses: actions/upload-artifact@v4
+        with:
+          name: webview2-loader
+          path: staging/deps/WebView2Loader.dll
+          if-no-files-found: error
+
+  sign-and-publish:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - name: Download unsigned executable
+        uses: actions/download-artifact@v4
+        with:
+          name: unsigned-launcher
+          path: dist
+
+      - name: Download WebView2Loader.dll
+        uses: actions/download-artifact@v4
+        with:
+          name: webview2-loader
+          path: dist
+
+      - name: Submit signing request to SignPath Foundation
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'argentinarp-launcher' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SLUG || 'default' }}
+          github-artifact-id: ${{ needs.build.outputs.artifact_id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Replace executable with SignPath-signed binary
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem signed -Recurse -Filter "ArgentinaRP-Launcher.exe" | Select-Object -First 1
+          if (-not $signed) { throw "Signed ArgentinaRP-Launcher.exe not found in output directory" }
+          Copy-Item -Force $signed.FullName dist\ArgentinaRP-Launcher.exe
+          $sig = Get-AuthenticodeSignature dist\ArgentinaRP-Launcher.exe
+          Write-Host "Signature status: $($sig.Status) | Subject: $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne "Valid") { throw "Authenticode signature is not Valid ($($sig.Status))" }
+
+      - name: Package ArgentinaRP-Launcher.zip and SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Compress-Archive -Path dist\ArgentinaRP-Launcher.exe, dist\WebView2Loader.dll -DestinationPath release\ArgentinaRP-Launcher.zip -Force
+          $exeHash = (Get-FileHash dist\ArgentinaRP-Launcher.exe -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash release\ArgentinaRP-Launcher.zip -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$exeHash  ArgentinaRP-Launcher.exe"
+            "$zipHash  ArgentinaRP-Launcher.zip"
+          ) | Set-Content -Path release\SHA256SUMS.txt -Encoding ASCII
+          Get-Content release\SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build.outputs.release_tag }}
+          name: "Argentina Roleplay Launcher ${{ needs.build.outputs.release_tag }}"
+          generate_release_notes: true
+          files: |
+            release/ArgentinaRP-Launcher.zip
+            release/SHA256SUMS.txt

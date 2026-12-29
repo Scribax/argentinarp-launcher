@@ -1,0 +1,3 @@
+#define ARP_FILE_DESC "Argentina Roleplay - Launcher"
+#define ARP_ORIG_NAME "ArgentinaRP-Launcher.exe"
+#include "version_common.rc"

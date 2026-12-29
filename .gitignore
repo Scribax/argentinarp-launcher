@@ -1,0 +1,7 @@
+/target
+*.exe
+*.dll
+*.zip
+*.log
+.env
+.env.*
