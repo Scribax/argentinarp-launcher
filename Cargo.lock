@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "argentina-rp-launcher"
-version = "1.5.3"
+version = "1.5.5"
 dependencies = [
  "base64",
  "hex",

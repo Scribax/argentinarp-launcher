@@ -166,6 +166,34 @@ pub fn resolve_target_dir(_cfg: &LauncherConfig) -> PathBuf {
     default_install_dir()
 }
 
+/// Mod de la copia limpia que fuerza la ventana sin mirar la opcion del launcher
+const WINDOWED_ASI: &str = "III.VC.SA.WindowedMode.asi";
+/// Sin extension .asi el cargador del juego lo ignora
+const WINDOWED_ASI_OFF: &str = "III.VC.SA.WindowedMode.asi.apagado";
+
+/// Prende o apaga el mod de ventana segun "Ventana sin bordes". Solo en la copia limpia que administra
+/// el launcher: el GTA propio del jugador no se toca. Llamar con el juego cerrado.
+/// Some(true/false) = quedo prendido/apagado recien; None = no hubo que cambiar nada.
+pub fn apply_screen_mode(cfg: &LauncherConfig) -> std::io::Result<Option<bool>> {
+    let dir = default_install_dir();
+    if cfg.gta_dir.trim().is_empty() || !paths_equal(Path::new(cfg.gta_dir.trim()), &dir) {
+        return Ok(None);
+    }
+    set_windowed_asi(&dir, cfg.borderless)
+}
+
+fn set_windowed_asi(game_dir: &Path, on: bool) -> std::io::Result<Option<bool>> {
+    let active = game_dir.join("scripts").join(WINDOWED_ASI);
+    let off = game_dir.join("scripts").join(WINDOWED_ASI_OFF);
+    let (from, to) = if on { (&off, &active) } else { (&active, &off) };
+    // Prendido con los dos presentes (copia reinstalada): vale el .asi recien instalado
+    if !from.is_file() || (on && to.is_file()) {
+        return Ok(None);
+    }
+    std::fs::rename(from, to)?; // reemplaza un .apagado viejo
+    Ok(Some(on))
+}
+
 pub fn format_bytes(b: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = 1024.0 * 1024.0;
@@ -1274,6 +1302,48 @@ mod tests {
             zw.write_all(data).unwrap();
         }
         zw.finish().unwrap();
+    }
+
+    #[test]
+    fn mod_de_ventana_sigue_la_opcion() {
+        let dir = std::env::temp_dir().join(format!("arp_ventana_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let scripts = dir.join("scripts");
+        std::fs::create_dir_all(&scripts).unwrap();
+        let (asi, off) = (scripts.join(WINDOWED_ASI), scripts.join(WINDOWED_ASI_OFF));
+
+        assert_eq!(set_windowed_asi(&dir, false).unwrap(), None); // sin el mod no pasa nada
+        std::fs::write(&asi, b"v1").unwrap();
+        assert_eq!(set_windowed_asi(&dir, true).unwrap(), None);
+        assert_eq!(set_windowed_asi(&dir, false).unwrap(), Some(false));
+        assert!(!asi.exists() && off.exists());
+        assert_eq!(set_windowed_asi(&dir, false).unwrap(), None);
+        assert_eq!(set_windowed_asi(&dir, true).unwrap(), Some(true));
+        assert_eq!(std::fs::read(&asi).unwrap(), b"v1");
+        assert!(!off.exists());
+
+        // Copia limpia reinstalada con el mod apagado: aparece de nuevo el .asi
+        set_windowed_asi(&dir, false).unwrap();
+        std::fs::write(&asi, b"v2").unwrap();
+        assert_eq!(set_windowed_asi(&dir, true).unwrap(), None);
+        assert_eq!(set_windowed_asi(&dir, false).unwrap(), Some(false));
+        assert!(!asi.exists());
+        assert_eq!(std::fs::read(&off).unwrap(), b"v2");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn el_gta_propio_del_jugador_no_se_toca() {
+        let dir = std::env::temp_dir().join(format!("arp_propio_{}", std::process::id()));
+        let asi = dir.join("scripts").join(WINDOWED_ASI);
+        std::fs::create_dir_all(asi.parent().unwrap()).unwrap();
+        std::fs::write(&asi, b"x").unwrap();
+        let mut cfg = LauncherConfig::default();
+        cfg.gta_dir = dir.to_string_lossy().to_string();
+        cfg.borderless = false;
+        assert_eq!(apply_screen_mode(&cfg).unwrap(), None);
+        assert!(asi.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

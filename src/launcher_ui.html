@@ -862,8 +862,8 @@
                 <div class="hint">Si instalás la copia limpia, se guarda aparte y se configura sola acá.</div>
               </div>
               <div class="toggle">
-                <div><b>Ventana sin bordes</b><small>Recomendado: los menús, el celular y el HUD se ven fluidos y sin parpadeos.</small></div>
-                <label class="sw"><input id="chkBorderless" type="checkbox" checked><span></span></label>
+                <div><b>Ventana sin bordes</b><small>Recomendado para abrir el celular sin minimizar. Si tenés PC humilde o bajos FPS, <b>desactivalo</b> para pantalla completa real (el HUD y menús DX9 igual se ven).</small></div>
+                <label class="sw"><input id="chkBorderless" type="checkbox" checked onchange="saveSettings()"><span></span></label>
               </div>
               <div class="toggle">
                 <div><b>Escenas de Buenos Aires de fondo</b><small>Muestra fotos del servidor rotando en Inicio. Podés apagarlo si preferís fondo fijo.</small></div>
@@ -941,7 +941,7 @@ let problems = { launch: '', sync: '', report: null, offline: false };
 let dataPack = { reachable: false, available: false, clean_copy_ready: false, using_managed_dir: false, isolated_supported: false, file_count: 0, total_bytes: 0, has_partial: false, target_dir: '', summary: '' };
 let dataDl = { active: false, paused: false, stage: '', percent: 0, detail: '', error: '' };
 let launcherUpd = { current_version: '', latest_version: '', available: false, legacy: false, error: '', detail: '' };
-const LAUNCHER_ZIP_URL = 'https://vps3.freepersonalbyscribax.com/rp/launcher/pc/download/ArgentinaRP-Launcher.zip';
+const LAUNCHER_ZIP_URL = 'https://github.com/Scribax/argentinarp-launcher/releases/latest/download/ArgentinaRP-Launcher.zip';
 const SERVER_IP = '186.64.123.111:7777';
 let links = { discord: 'https://discord.gg/J4XSDuggWf', web: '' };
 let nickTimer = null;

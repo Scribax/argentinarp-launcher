@@ -1,6 +1,6 @@
 [package]
 name = "argentina-rp-launcher"
-version = "1.5.3"
+version = "1.5.5"
 edition = "2021"
 
 [[bin]]
@@ -33,6 +33,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Threading",
+    "Win32_System_SystemInformation",
     "Win32_Security",
 ] }
 

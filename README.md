@@ -56,7 +56,7 @@ Free code signing is provided by [SignPath.io](https://signpath.io/), using a ce
 - Every release requires passing automated tests (`cargo test`) prior to signing.
 
 ### Privacy Statement
-This program does not transfer any personal data, files, or telemetry to third parties. It connects exclusively to the official Argentina Roleplay server (`vps3.freepersonalbyscribax.com` / `186.64.123.111:7777`) to fetch server status, news, verified game assets, and to transmit a one-way SHA-256 hardware identifier hash strictly for multiplayer anti-cheat enforcement.
+This program does not transfer any personal data, files, or telemetry to third parties. It connects exclusively to the official Argentina Roleplay server (`vps3.freepersonalbyscribax.com` / `186.64.123.111:7777`) and official GitHub Releases (`github.com/Scribax/argentinarp-launcher`) to fetch server status, news, verified game assets and launcher updates, and to transmit a one-way SHA-256 hardware identifier hash strictly for multiplayer anti-cheat enforcement.
 
 ### Verifying Official Signatures
 After downloading `ArgentinaRP-Launcher.zip` from GitHub Releases or our official website and extracting it, you can verify the digital signature in PowerShell:

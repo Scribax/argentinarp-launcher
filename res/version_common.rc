@@ -5,10 +5,10 @@
 
 #include "ver_gen.h"
 #ifndef ARP_VER_BIN
-#define ARP_VER_BIN  1,5,3,0
+#define ARP_VER_BIN  1,5,5,0
 #endif
 #ifndef ARP_VER_STR
-#define ARP_VER_STR  "1.5.3.0"
+#define ARP_VER_STR  "1.5.5.0"
 #endif
 
 1 ICON "arp.ico"

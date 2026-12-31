@@ -51,9 +51,9 @@ use wry::WebViewBuilder;
 
 const LAUNCHER_HTML: &str = include_str!("launcher_ui.html");
 const WINDOW_TITLE: &str = "Argentina Roleplay";
-// .zip (exe + WebView2Loader.dll), ya no un .exe con stub autoextraible (ver compilar-pc.ps1)
+// .zip (exe + WebView2Loader.dll) publicado y compilado con MSVC en GitHub Releases
 const LAUNCHER_DOWNLOAD_URL: &str =
-    "https://vps3.freepersonalbyscribax.com/rp/launcher/pc/download/ArgentinaRP-Launcher.zip";
+    "https://github.com/Scribax/argentinarp-launcher/releases/latest/download/ArgentinaRP-Launcher.zip";
 const SINGLE_INSTANCE_MUTEX: &str = "Local\\ArgentinaRP_Core_SingleInstance";
 const WEBVIEW2_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -1016,6 +1016,13 @@ fn main() {
                             }
                             // Desde aca no se tocan binarios ni mods hasta que se cierre el juego
                             GAME_RUNNING.store(true, Ordering::SeqCst);
+
+                            // La copia limpia trae un mod que fuerza la ventana: tiene que seguir la opcion
+                            match data_download::apply_screen_mode(&snap) {
+                                Ok(Some(on)) => log_line(if on { "mod de ventana prendido" } else { "mod de ventana apagado" }),
+                                Ok(None) => {}
+                                Err(e) => log_line(&format!("no se pudo cambiar el mod de ventana: {e}")),
+                            }
 
                             // 1. Re-verificar juego limpio justo antes de lanzar
                             let rep = scan_gta_directory(&snap.gta_dir);

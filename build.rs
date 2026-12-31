@@ -19,11 +19,11 @@ fn main() {
     println!("cargo:rerun-if-env-changed=WINDRES");
     println!("cargo:rerun-if-env-changed=RC");
 
-    let ver = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "1.5.3".into());
+    let ver = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "1.5.5".into());
     let parts: Vec<&str> = ver.split('.').collect();
     let maj = parts.first().copied().unwrap_or("1");
     let min = parts.get(1).copied().unwrap_or("5");
-    let pat = parts.get(2).copied().unwrap_or("3");
+    let pat = parts.get(2).copied().unwrap_or("5");
 
     let ver_hdr = out_dir.join("ver_gen.h");
     std::fs::write(

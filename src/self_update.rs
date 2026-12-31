@@ -1,5 +1,5 @@
 use crate::anticheat::sha256_file;
-use crate::config::is_allowed_data_url;
+use crate::config::is_allowed_launcher_update_url;
 use crate::sync::LauncherUpdateInfo;
 use serde::Serialize;
 use std::fs::{self, File};
@@ -127,7 +127,7 @@ pub fn prepare_and_apply_update<F: Fn(SelfUpdateProgress)>(
     }
     let _guard = UpdateGuard;
 
-    if !is_allowed_data_url(&info.url) {
+    if !is_allowed_launcher_update_url(&info.url) {
         on_progress(SelfUpdateProgress::err(
             "La URL de actualización no pertenece al servidor oficial.",
             true,
@@ -180,6 +180,7 @@ pub fn prepare_and_apply_update<F: Fn(SelfUpdateProgress)>(
     ));
 
     let agent = ureq::AgentBuilder::new()
+        .user_agent("ArgentinaRP-Launcher")
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(30))
         .build();

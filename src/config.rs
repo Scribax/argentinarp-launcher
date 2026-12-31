@@ -7,6 +7,8 @@ use winreg::RegKey;
 pub const SERVER_HOST: &str = "186.64.123.111";
 pub const SERVER_PORT: u16 = 7777;
 const OFFICIAL_URL_PREFIX: &str = "https://vps3.freepersonalbyscribax.com/rp/launcher/";
+const OFFICIAL_LAUNCHER_GITHUB_PREFIX: &str =
+    "https://github.com/Scribax/argentinarp-launcher/releases/";
 pub const DEFAULT_PC_MANIFEST_URL: &str =
     "https://vps3.freepersonalbyscribax.com/rp/launcher/pc/manifest-pc.json";
 pub const DEFAULT_UI_MANIFEST_URL: &str =
@@ -22,6 +24,8 @@ pub struct LauncherConfig {
     pub nickname: String,
     pub gta_dir: String,
     pub borderless: bool,
+    /// Ya se eligio el modo de pantalla segun la RAM (una sola vez; despues manda el jugador)
+    pub pantalla_revisada: bool,
     pub manifest_url: String,
     pub ui_manifest_url: String,
     pub data_manifest_url: String,
@@ -37,12 +41,23 @@ impl Default for LauncherConfig {
             nickname,
             gta_dir,
             borderless: true,
+            pantalla_revisada: false,
             manifest_url: DEFAULT_PC_MANIFEST_URL.to_string(),
             ui_manifest_url: DEFAULT_UI_MANIFEST_URL.to_string(),
             data_manifest_url: DEFAULT_DATA_MANIFEST_URL.to_string(),
             base_game_url: String::new(),
         }
     }
+}
+
+/// PC floja = 4 GB de RAM o menos (Windows informa algo menos de lo instalado)
+const LOW_RAM_MB: u64 = 4096;
+
+fn total_ram_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut ms: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    ms.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    (unsafe { GlobalMemoryStatusEx(&mut ms) } != 0).then_some(ms.ullTotalPhys / (1024 * 1024))
 }
 
 pub fn app_data_dir() -> PathBuf {
@@ -98,11 +113,38 @@ pub fn is_allowed_data_url(url: &str) -> bool {
     cfg!(feature = "dev") || u.starts_with(OFFICIAL_URL_PREFIX)
 }
 
+/// Valida que una URL de auto-actualización del launcher pertenezca al servidor oficial
+/// o a las Releases del repositorio oficial en GitHub (el SHA-256 siempre viene del manifest).
+pub fn is_allowed_launcher_update_url(url: &str) -> bool {
+    let u = url.trim();
+    if !u.starts_with("https://") {
+        return false;
+    }
+    cfg!(feature = "dev")
+        || u.starts_with(OFFICIAL_URL_PREFIX)
+        || u.starts_with(OFFICIAL_LAUNCHER_GITHUB_PREFIX)
+}
+
 impl LauncherConfig {
     pub fn enforce_official_urls(&mut self) {
         self.manifest_url = official_url(&self.manifest_url, DEFAULT_PC_MANIFEST_URL);
         self.ui_manifest_url = official_url(&self.ui_manifest_url, DEFAULT_UI_MANIFEST_URL);
         self.data_manifest_url = official_url(&self.data_manifest_url, DEFAULT_DATA_MANIFEST_URL);
+    }
+
+    /// En PCs flojas arranca en pantalla completa: la ventana sin bordes les baja mucho los FPS.
+    /// Corre una sola vez por instalacion; si el jugador la vuelve a prender, se respeta.
+    /// Devuelve true si hay que guardar.
+    fn choose_screen_mode(&mut self, ram_mb: Option<u64>) -> bool {
+        if self.pantalla_revisada {
+            return false;
+        }
+        let Some(ram) = ram_mb else { return false };
+        self.pantalla_revisada = true;
+        if ram <= LOW_RAM_MB {
+            self.borderless = false;
+        }
+        true
     }
 
     pub fn load() -> Self {
@@ -114,10 +156,14 @@ impl LauncherConfig {
                     cfg.gta_dir = reg_dir.unwrap_or_else(detect_default_gta_dir);
                 }
                 cfg.enforce_official_urls();
+                if cfg.choose_screen_mode(total_ram_mb()) {
+                    let _ = cfg.save();
+                }
                 return cfg;
             }
         }
-        let def = Self::default();
+        let mut def = Self::default();
+        def.choose_screen_mode(total_ram_mb());
         let _ = def.save();
         def
     }
@@ -329,4 +375,61 @@ pub fn find_local_shared_ui_dir() -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg_vieja(borderless: bool) -> LauncherConfig {
+        // config.json de un launcher anterior: sin pantalla_revisada
+        serde_json::from_str(&format!(r#"{{"nickname":"A_B","gta_dir":"C:\\GTA","borderless":{borderless}}}"#)).unwrap()
+    }
+
+    #[test]
+    fn pc_floja_pasa_a_pantalla_completa_una_sola_vez() {
+        let mut c = cfg_vieja(true);
+        assert!(c.choose_screen_mode(Some(3748)));
+        assert!(!c.borderless);
+        c.borderless = true; // el jugador la vuelve a prender
+        let mut c: LauncherConfig = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert!(!c.choose_screen_mode(Some(3748)));
+        assert!(c.borderless);
+    }
+
+    #[test]
+    fn pc_con_mas_ram_no_cambia() {
+        for elegido in [true, false] {
+            let mut c = cfg_vieja(elegido);
+            assert!(c.choose_screen_mode(Some(8100)));
+            assert_eq!(c.borderless, elegido);
+        }
+    }
+
+    #[test]
+    fn sin_dato_de_ram_no_decide() {
+        let mut c = cfg_vieja(true);
+        assert!(!c.choose_screen_mode(None));
+        assert!(c.borderless && !c.pantalla_revisada);
+        assert!(total_ram_mb().unwrap() > 512);
+    }
+
+    #[test]
+    fn launcher_update_url_acepta_github_y_vps_oficial() {
+        assert!(is_allowed_launcher_update_url(
+            "https://github.com/Scribax/argentinarp-launcher/releases/download/v1.5.5/ArgentinaRP-Launcher.zip"
+        ));
+        assert!(is_allowed_launcher_update_url(
+            "https://github.com/Scribax/argentinarp-launcher/releases/latest/download/ArgentinaRP-Launcher.zip"
+        ));
+        assert!(is_allowed_launcher_update_url(
+            "https://vps3.freepersonalbyscribax.com/rp/launcher/pc/download/ArgentinaRP-Launcher.zip"
+        ));
+        assert!(!is_allowed_launcher_update_url(
+            "http://github.com/Scribax/argentinarp-launcher/releases/latest/download/ArgentinaRP-Launcher.zip"
+        ));
+        assert!(!is_allowed_launcher_update_url(
+            "https://github.com/OtroUsuario/argentinarp-launcher/releases/latest/download/ArgentinaRP-Launcher.zip"
+        ));
+    }
 }
